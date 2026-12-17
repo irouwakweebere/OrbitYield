@@ -1,0 +1,36 @@
+{
+  "name": "orbityield",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"npm:server\" \"npm:client\"",
+    "server": "tsx server/src/index.ts",
+    "client": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "tsx --test server/src/*.test.ts",
+    "preview": "npm run build && tsx server/src/index.ts",
+    "test:e2e": "node tests/wallet-flow.cjs",
+    "typecheck": "tsc --noEmit",
+    "test:horizon": "node tests/horizon-smoke.cjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "@stellar/varial-sdk": "^7.0.0",
+    "@vitejs/plugin-react": "4.7.0",
+    "concurrently": "latest",
+    "express": "latest",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "tsx": "latest",
+    "typescript": "latest",
+    "vite": "5.4.21"
+  },
+  "devDependencies": {
+    "@types/express": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "playwright": "^1.63.0"
+  }
+}
