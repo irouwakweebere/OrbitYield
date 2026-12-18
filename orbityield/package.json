@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "concurrently -k \"npm:server\" \"npm:client\"",
     "server": "tsx server/src/index.ts",
-    "client": "vite --host 0.0.0.0",
+    "client": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "tsx --test server/src/*.test.ts",
     "preview": "npm run build && tsx server/src/index.ts",
@@ -19,12 +19,19 @@
     "@vitejs/plugin-react": "4.7.0",
     "concurrently": "latest",
     "express": "latest",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
     "tsx": "latest",
     "typescript": "latest",
-    "vite": "5.4.21"
+    "vite": "6.4.6"
+  },
+  "overrides": {
+    "@stellar/varial-sdk": {
+      "semver": "7.8.6"
+    }
   },
   "devDependencies": {
     "@types/express": "latest",

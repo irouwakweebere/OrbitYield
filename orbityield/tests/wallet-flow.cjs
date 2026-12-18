@@ -11,7 +11,7 @@ if (process.env.CHROME_NO_SANDBOX === '1') browserOptions.args = ['--no-sandbox'
 const hash = tx => Buffer.from(tx.hash()).toString('hex');
 async function setup(browser, width = 1440, options = {}) {
  const context = await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
- let submitted=0, signed=0;
+ let submitted=0, signed=0, usdcBalance='50.0000000';
  await context.exposeFunction('testWalletSign', async ({xdr,networkPassphrase,address}) => {
   assert.equal(networkPassphrase, Networks.TESTNET, 'Varial must receive the testnet passphrase');
   assert.equal(address, source.publicKey(), 'Varial must be asked to sign with connected account');
@@ -37,7 +37,7 @@ async function setup(browser, width = 1440, options = {}) {
  },{address:source.publicKey(),passphrase:Networks.TESTNET,walletAvailable:options.walletMissing!==true});
  await context.route('**/api/sofr-history',route=>route.fulfill({json:{source:'test-fixture',observations:[{date:'2025-01-01',value:4.1},{date:'2025-01-02',value:4.2},{date:'2025-01-03',value:4.15}]}}));
  await context.route('**/api/stellar/assets?*',route=>{const u=new URL(route.request().url()),next=u.searchParams.has('cursor');return route.fulfill({json:{network:'testnet',source:'test-fixture',code:'USDT',results:[{code:'USDT',issuer:next?recipient.publicKey():source.publicKey()}],nextCursor:next?null:'cursor1'}})});
- await context.route('**/api/stellar/account/**',route=>route.fulfill({json:{address:source.publicKey(),xlm:'100.0000000',usdc:'50.0000000',usdcAuthorized:true,issuer:ISSUER,network:'testnet'}}));
+ await context.route('**/api/stellar/account/**',route=>route.fulfill({json:{address:source.publicKey(),xlm:'100.0000000',usdc:usdcBalance,usdcAuthorized:true,issuer:ISSUER,network:'testnet'}}));
  await context.route('**/api/stellar/activity/**',route=>route.fulfill({json:[]}));
  await context.route('**/api/stellar/prepare',async route=>{
   const {source:sender,destination,amount}=route.request().postDataJSON();if(options.prepareDelay)await new Promise(resolve=>setTimeout(resolve,options.prepareDelay));
@@ -52,13 +52,14 @@ async function setup(browser, width = 1440, options = {}) {
   submitted++;return route.fulfill({json:{successful:!options.unsuccessful,hash:hash(tx),ledger:12345,network:'testnet'}});
  });
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- return {context,page,errors,counts:()=>({submitted,signed})};
+ return {context,page,errors,counts:()=>({submitted,signed}),setUsdcBalance:value=>{usdcBalance=value}};
 }
 async function goNav(page,width,label){if(width<=900)await page.getByRole('button',{name:'Open navigation'}).click();else await page.locator('.navitem').first().hover();await page.locator('#primary-navigation').getByRole('button',{name:label,exact:true}).click()}
 async function goToPayment(page,width){await goNav(page,width,'Send USDC');await page.getByRole('heading',{name:'Send testnet USDC'}).waitFor()}
 async function fillPayment(page){await page.getByLabel('RECIPIENT ADDRESS').fill(recipient.publicKey());await page.getByLabel('AMOUNT').fill('2.5');await page.getByRole('button',{name:'Review payment'}).click();await page.getByText('YOU SEND',{exact:true}).waitFor()}
 (async()=>{
  const browser=await chromium.launch(browserOptions);
+ {const {context,page,setUsdcBalance}=await setup(browser);await page.goto(BASE,{waitUntil:'networkidle'});await page.getByRole('button',{name:'Connect wallet'}).click();await page.getByText('Wallet connected',{exact:true}).waitFor();await goToPayment(page,1440);await page.getByText('50.0000000 USDC',{exact:true}).waitFor();setUsdcBalance('20.0000000');await page.getByRole('button',{name:'Refresh balances'}).click();await page.getByText('20.0000000 USDC',{exact:true}).waitFor();console.log('PASS balances: refreshed after external funding');await context.close()}
  {const {context,page}=await setup(browser,1440,{walletMissing:true});await page.goto(BASE,{waitUntil:'networkidle'});await page.getByRole('button',{name:'Connect wallet'}).click();const alert=page.getByRole('alert');await alert.getByText('Varial Wallet is required').waitFor();assert.match(await alert.innerText(),/To connect your wallet and test USDC payments, install the Varial browser extension, unlock it, and switch to Stellar testnet\./);assert.match(await alert.innerText(),/You can still explore the dashboard without connecting\./);assert.equal(await alert.getByRole('link',{name:'Get Varial Wallet'}).getAttribute('href'),'https://docs.varialwallet.com/');console.log('PASS missing wallet: required guidance and documentation link');await context.close()}
  for(const width of [1440,390]){
   const {context,page,errors,counts}=await setup(browser,width);await page.goto(BASE,{waitUntil:'networkidle'});

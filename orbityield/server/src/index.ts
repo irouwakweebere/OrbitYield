@@ -1,9 +1,23 @@
 import express from 'express';
+import type {NextFunction,Request,Response} from 'express';
+import helmet from 'helmet';
+import {rateLimit} from 'express-rate-limit';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import {Horizon,Networks,Asset,Operation,TransactionBuilder,StrKey,Transaction} from '@stellar/stellar-sdk';
 import {decimal,decimalOrZero} from './payment';
-const app=express();app.use(express.json({limit:'24kb'}));
+const app=express();
+app.set('trust proxy',false);
+app.use(helmet({xFrameOptions:{action:'deny'},contentSecurityPolicy:{directives:{
+ defaultSrc:["'self'"],baseUri:["'self'"],connectSrc:["'self'"],fontSrc:["'self'","https://fonts.gstatic.com","data:"],
+ formAction:["'self'"],frameAncestors:["'none'"],imgSrc:["'self'","data:","blob:"],objectSrc:["'none'"],
+ scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],upgradeInsecureRequests:null
+}}}));
+const limiterOptions=(limit:number)=>({windowMs:15*60*1000,limit,standardHeaders:true,legacyHeaders:false,handler:(_req:Request,res:Response)=>res.status(429).json({error:'Too many requests. Please try again later.'})});
+app.use('/api',rateLimit(limiterOptions(120)));
+app.use('/api/stellar/prepare',rateLimit(limiterOptions(10)));
+app.use('/api/stellar/submit',rateLimit(limiterOptions(5)));
+app.use(express.json({limit:'24kb'}));
 // This release intentionally cannot be pointed at mainnet.
 const horizonUrl='https://horizon-testnet.stellar.org';
 const horizon=new Horizon.Server(horizonUrl);
@@ -54,6 +68,13 @@ app.post('/api/stellar/prepare',async(req,res)=>{try{const {source,destination,a
  const fee=await horizon.fetchBaseFee();const tx=new TransactionBuilder(sourceAccount,{fee:String(fee),networkPassphrase:Networks.TESTNET}).addOperation(Operation.payment({destination,asset:usdc,amount})).setTimeout(300).build();res.json({xdr:tx.toXDR(),source,destination,amount,issuer,feeStroops:tx.fee,network:'testnet',expiresAt:new Date(Number(tx.timeBounds!.maxTime)*1000).toISOString()});
  }catch(e:any){res.status(400).json({error:e.message||'Unable to prepare transaction.'})}});
 app.post('/api/stellar/submit',async(req,res)=>{try{if(typeof req.body.xdr!=='string'||req.body.xdr.length>16000)throw Error('Invalid signed transaction.');const tx=TransactionBuilder.fromXDR(req.body.xdr,Networks.TESTNET);if(!(tx instanceof Transaction)||tx.operations.length!==1||tx.operations[0].type!=='payment')throw Error('Only a single testnet payment is accepted.');if(tx.memo.type!=='none')throw Error('Only payments without memos are accepted.');const op:any=tx.operations[0];if(!validAddress(tx.source)||!validAddress(op.destination)||op.asset.getCode()!=='USDC'||op.asset.getIssuer()!==issuer)throw Error('Only a valid Circle testnet USDC payment is accepted.');const result=await horizon.submitTransaction(tx);if(result.successful!==true)return res.status(400).json({error:'Horizon did not confirm the transaction.'});res.json({hash:result.hash,ledger:result.ledger,successful:true,network:'testnet'});}catch(e:any){const code=e?.response?.data?.extras?.result_codes;res.status(400).json({error:code?`Stellar rejected the transaction: ${JSON.stringify(code)}`:(e.message||'Submission failed. Check the transaction hash before retrying.')})}});
+app.use((error:Error&{type?:string},_req:Request,res:Response,next:NextFunction)=>{
+ if(res.headersSent)return next(error);
+ if(error.type==='entity.too.large')return res.status(413).json({error:'Request body exceeds the 24 KB limit.'});
+ if(error.type==='entity.parse.failed')return res.status(400).json({error:'Invalid JSON request body.'});
+ console.error('Unhandled request error:',error);
+ return res.status(500).json({error:'Internal server error.'});
+});
 // Serve the built client and API from the same origin. The production preview does not
 // depend on Vite's live-reload client to inject styles in the user's browser.
 const clientDist=resolve(process.cwd(),'dist');
@@ -61,4 +82,7 @@ if(existsSync(clientDist)){
  app.use(express.static(clientDist,{index:false,maxAge:'1h'}));
  app.use((req,res,next)=>{if(req.method==='GET'&&!req.path.startsWith('/api/')&&req.accepts('html'))return res.sendFile(resolve(clientDist,'index.html'));next()});
 }
-app.listen(3001,'0.0.0.0',()=>console.log('OrbitYield listening on 3001 (testnet only)'));
+const host=process.env.HOST||'127.0.0.1';
+const port=Number(process.env.API_PORT||3001);
+if(!Number.isInteger(port)||port<1||port>65535)throw new Error('API_PORT must be an integer between 1 and 65535.');
+app.listen(port,host,()=>console.log(`OrbitYield listening on ${host}:${port} (testnet only)`));
